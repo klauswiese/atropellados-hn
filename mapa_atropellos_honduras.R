@@ -1,7 +1,7 @@
 # =====================================================================
 # Mapa interactivo de fauna atropellada en Honduras
 #
-# Lee la tabla que crea descargar_atropellos_honduras.R y guarda un mapa
+# Lee la tabla que crea agregar_inaturalist.R y guarda un mapa
 # en HTML que se abre en cualquier navegador (con internet para el fondo).
 #
 # Uso: abra este archivo en RStudio, desde la misma carpeta que la tabla,
@@ -15,11 +15,11 @@ faltan <- setdiff(paquetes, rownames(installed.packages()))
 if (length(faltan) > 0) install.packages(faltan)
 invisible(lapply(setdiff(paquetes, "rmarkdown"), library, character.only = TRUE))
 
-archivo_csv  <- "atropellos_honduras_gbif.csv"
+archivo_csv  <- "atropellos_honduras_completo.csv"
 archivo_mapa <- "index.html"  # nombre que GitHub Pages abre por defecto
 
 colores <- c("Reptiles" = "#257de0", "Mamíferos" = "#f47230",
-             "Aves" = "#00b894", "Anfibios e insectos" = "#666666")
+             "Aves" = "#00b894", "Anfibios, insectos y otros" = "#666666")
 
 # ---- 2. Preparar los datos ------------------------------------------
 datos <- read_csv(archivo_csv, show_col_types = FALSE,
@@ -28,14 +28,15 @@ datos <- read_csv(archivo_csv, show_col_types = FALSE,
                   coordinateUncertaintyInMeters), as.numeric)) |>
   mutate(
     grupo = case_when(
-      class %in% c("Squamata", "Testudines", "Crocodylia") ~ "Reptiles",
+      class %in% c("Squamata", "Testudines", "Crocodylia", "Reptilia") ~ "Reptiles",
       class == "Mammalia" ~ "Mamíferos",
       class == "Aves"     ~ "Aves",
-      TRUE                ~ "Anfibios e insectos"
+      TRUE                ~ "Anfibios, insectos y otros"
     ),
     # Cada registro va en una sola capa
     capa = case_when(
-      coordenadas_ocultas == "TRUE" ~ "Ubicación aproximada",
+      coordenadas_ocultas == "TRUE" |
+        coalesce(coordinateUncertaintyInMeters, 0) > 5000 ~ "Ubicación aproximada",
       certeza == "por_revisar"      ~ "Por revisar",
       TRUE                          ~ grupo
     )
@@ -61,20 +62,37 @@ datos <- datos |>
     nombre = coalesce(species, scientificName),
     precision = if_else(is.na(coordinateUncertaintyInMeters), NA_character_,
                         paste0("± ", round(coordinateUncertaintyInMeters), " m")),
+    identificacion = case_when(
+      calidad == "research" ~ "Grado de investigación",
+      calidad == "needs_id" ~ "Sin confirmar por otras personas",
+      calidad == "casual"   ~ "Sin verificar"
+    ),
     ventana = paste0(
+      if_else(is.na(foto), "",
+              paste0("<img src='", htmlEscape(foto, attribute = TRUE),
+                     "' loading='lazy' alt='Foto de la observación' ",
+                     "style='height:160px;max-width:100%;object-fit:cover;display:block'>",
+                     "<span style='font-size:10px;color:#666666'>",
+                     htmlEscape(foto_credito), "</span><br>")),
+      if_else(is.na(nombre_comun), "",
+              paste0("<b style='font-size:14px'>", htmlEscape(nombre_comun), "</b><br>")),
       "<i style='font-size:14px'>", htmlEscape(nombre), "</i>",
       fila("Grupo", grupo),
       fila("Fecha", str_sub(eventDate, 1, 10)),
       fila("Lugar", coalesce(verbatimLocality, locality, stateProvince)),
       fila("Precisión", precision),
+      fila("Identificación", identificacion),
       fila("Certeza", if_else(certeza == "confirmado", "Confirmado", "Por revisar")),
+      if_else(posible_duplicado == "TRUE",
+              "<br><b>Posible duplicado</b> (misma especie, día y zona)", ""),
       fila("Nota", str_trunc(occurrenceRemarks, 300)),
       fila("Observador", recordedBy),
-      "<br>", enlace(enlace_gbif, "Ver en GBIF"),
+      "<br>", if_else(is.na(enlace_gbif), "",
+                      paste0(enlace(enlace_gbif, "Ver en GBIF"), " &nbsp; ")),
       if_else(str_detect(coalesce(occurrenceID, ""), "inaturalist"),
-              paste0(" · ", enlace(occurrenceID, "Ver foto en iNaturalist")), "")
+              enlace(occurrenceID, "Ver en iNaturalist"), "")
     ),
-    etiqueta = paste0(nombre, " (", coalesce(str_sub(eventDate, 1, 10), "sin fecha"), ")")
+    etiqueta = paste0(coalesce(nombre_comun, nombre), " (", coalesce(str_sub(eventDate, 1, 10), "sin fecha"), ")")
   )
 
 # ---- 4. Mapa --------------------------------------------------------
@@ -124,7 +142,7 @@ titulo <- tags$div(
   style = "font:14px sans-serif;color:#191919;max-width:240px",
   tags$b("Fauna atropellada en Honduras"), tags$br(),
   tags$span(style = "font-size:12px;color:#666666",
-            paste0(nrow(datos), " registros de GBIF. Los puntos muestran dónde ",
+            paste0(nrow(datos), " registros de GBIF e iNaturalist. Los puntos muestran dónde ",
                    "se reportó, no dónde ocurre más."))
 )
 
