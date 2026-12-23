@@ -2,6 +2,8 @@
 
 Mapa interactivo de registros de fauna atropellada en Honduras publicados en [GBIF](https://www.gbif.org), hecho con R.
 
+**[Ver el mapa](https://klauswiese.github.io/atropellados-hn/)**
+
 ## Archivos
 
 | Archivo | Contenido |
